@@ -7,108 +7,196 @@
     <title>Highgate Avenue - Cars</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20260211">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/sidebar.css') }}?v=20260211">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cars.css') }}?v=20260609">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cars.css') }}?v=20261220">
 </head>
 <body>
     <div class="app-layout">
         {% include '_sidebar.html' %}
         <main class="main-with-sidebar">
             <div class="container">
-                <header>
-                    <h1>Cars</h1>
-                    <p class="subtitle">Shortlist cars you’re looking at. Paste an <a href="https://www.autotrader.co.uk/" target="_blank" rel="noopener">Autotrader</a>, <a href="https://www.carwow.co.uk/" target="_blank" rel="noopener">Carwow</a>, or <a href="https://www.cazoo.co.uk/" target="_blank" rel="noopener">Cazoo</a> link and use <strong>Fetch from link</strong> to fill in the details.</p>
-                    <button type="button" id="carAddBtn" class="upload-btn" style="margin-top: 1rem;"><span>+ Add car</span></button>
-                </header>
+                <section class="cars-hero">
+                    <h1>Choose by make &amp; model</h1>
+                    <p class="cars-hero-lead">Compare what each brand offers, set target budgets, then hunt used stock. Save individual adverts when you find runners — paste an Autotrader link to pull price, year, mileage and specs.</p>
+                    <div class="cars-hero-stats" id="carsHeroStats">
+                        <div class="cars-hero-stat"><strong id="carsStatModels">0</strong><span>Models in research</span></div>
+                        <div class="cars-hero-stat"><strong id="carsStatShortlist">0</strong><span>Shortlisted</span></div>
+                        <div class="cars-hero-stat"><strong id="carsStatListings">0</strong><span>Saved adverts</span></div>
+                    </div>
+                    <div class="cars-hero-actions">
+                        <button type="button" id="carModelAddBtn" class="cars-btn cars-btn--primary">+ Add model</button>
+                        <button type="button" id="carStarterBtn" class="cars-btn cars-btn--ghost">Load starter SUVs</button>
+                        <button type="button" id="carListingAddBtn" class="cars-btn cars-btn--ghost">+ Save advert</button>
+                    </div>
+                </section>
+
+                <div id="carsSourceNote" class="cars-source" style="display:none;">
+                    <span class="cars-source-badge">Specs</span>
+                    <span id="carsSourceText"></span>
+                    <a id="carsSpecsLink" href="https://www.parkers.co.uk/car-specs/" target="_blank" rel="noopener">Parkers ↗</a>
+                    <a id="carsSourceLink" href="https://www.autotrader.co.uk/" target="_blank" rel="noopener">Autotrader stock ↗</a>
+                </div>
+
+                <p id="carsDbMissing" class="cars-db-missing" style="display:none;">
+                    Run <code>tables/ha_car_models.sql</code> in Supabase (and <code>ha_cars.sql</code> if needed), then refresh.
+                </p>
+
+                <div class="cars-search-wrap">
+                    <label class="cars-search-label" for="carsCatalogSearch">Search makes &amp; models</label>
+                    <div class="cars-search-box">
+                        <input type="search" id="carsCatalogSearch" class="cars-search-input"
+                            placeholder="e.g. Sportage, estate hybrid, Skoda Octavia…" autocomplete="off">
+                        <div id="carsCatalogDropdown" class="cars-catalog-dropdown" style="display:none;" role="listbox"></div>
+                    </div>
+                    <p class="cars-search-hint">Pick a match to open the form with make, model and body type filled in.</p>
+                </div>
+
+                <form id="carsPasteLinkForm" class="cars-paste-form">
+                    <label class="cars-search-label" for="carsPasteLink">Or paste a link</label>
+                    <div class="cars-paste-row">
+                        <input type="url" id="carsPasteLink" class="cars-search-input" required
+                            placeholder="Parkers specs or Autotrader car-details URL…" autocomplete="off">
+                        <button type="submit" class="cars-btn cars-btn--primary" id="carsPasteLinkBtn">Open</button>
+                    </div>
+                    <p class="cars-search-hint">Parkers → add to research with engine &amp; range. Autotrader → save a used advert.</p>
+                    <p id="carsPasteStatus" class="cars-paste-status" style="display:none;"></p>
+                </form>
 
                 <div class="cars-toolbar">
+                    <div class="cars-chips" id="carsBodyChips" aria-label="Body type"></div>
                     <div class="filter-group">
-                        <label for="carStatusFilter">Status</label>
+                        <label for="carModelStatusFilter">Status</label>
+                        <select id="carModelStatusFilter" class="filter-select">
+                            <option value="">All models</option>
+                            <option value="researching">Researching</option>
+                            <option value="shortlist">Shortlist</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="carsModelsLoading" class="loading">Loading models…</div>
+                <div id="carsMakeWrap"></div>
+                <p id="carsModelsEmpty" class="cars-empty" style="display:none;">No models yet — add one or load the starter SUV set.</p>
+
+                <section class="cars-listings-section">
+                    <h2>Saved adverts</h2>
+                    <p class="cars-listings-sub">Listings you’ve pinned while narrowing down — best added from Autotrader with <strong>Fetch from link</strong>.</p>
+                    <div class="cars-toolbar">
                         <select id="carStatusFilter" class="filter-select">
-                            <option value="">All</option>
+                            <option value="">All adverts</option>
                             <option value="Considering">Considering</option>
                             <option value="Shortlist">Shortlist</option>
                             <option value="Rejected">Rejected</option>
                             <option value="Bought">Bought</option>
                         </select>
                     </div>
-                </div>
-
-                <div id="carLoading" class="loading">Loading cars…</div>
-                <div id="carTableWrap" class="cars-table-wrap" style="display: none;">
-                    <table class="cars-table" id="carTable">
-                        <thead>
-                            <tr>
-                                <th>Photo</th>
-                                <th>Car</th>
-                                <th>Price</th>
-                                <th>Mileage</th>
-                                <th>Fuel</th>
-                                <th>Body</th>
-                                <th>Seller</th>
-                                <th>Status</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody id="carTableBody"></tbody>
-                    </table>
-                </div>
-                <p id="carEmpty" class="cars-empty" style="display: none;">No cars yet. Add a listing with the button above.</p>
+                    <div id="carLoading" class="loading">Loading adverts…</div>
+                    <div id="carListingGrid" class="cars-listing-grid" style="display:none;"></div>
+                    <p id="carEmpty" class="cars-empty" style="display:none;">No saved adverts yet.</p>
+                </section>
             </div>
         </main>
     </div>
 
+    <!-- Model modal -->
+    <div id="carModelModal" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 520px;">
+            <span class="close-modal" id="carModelModalClose" aria-label="Close">&times;</span>
+            <h2 id="carModelModalTitle">Add model</h2>
+            <form id="carModelForm">
+                <div class="form-group form-group--full cars-modal-search">
+                    <label for="cmCatalogSearch">Search car type</label>
+                    <input type="search" id="cmCatalogSearch" placeholder="Make or model — e.g. Kia, family SUV…" autocomplete="off">
+                    <div id="cmCatalogDropdown" class="cars-catalog-dropdown" style="display:none;"></div>
+                </div>
+                <div class="cars-modal-grid">
+                    <div class="form-group">
+                        <label for="cmMake">Make *</label>
+                        <input type="text" id="cmMake" required placeholder="e.g. Kia">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmModel">Model *</label>
+                        <input type="text" id="cmModel" required placeholder="e.g. Sportage">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmBody">Body type</label>
+                        <select id="cmBody"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="cmFuel">Fuel</label>
+                        <input type="text" id="cmFuel" placeholder="e.g. Hybrid">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmPriceMin">Target price from (£)</label>
+                        <input type="number" id="cmPriceMin" min="0" step="500">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmPriceMax">Target price to (£)</label>
+                        <input type="number" id="cmPriceMax" min="0" step="500">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmYearFrom">Year from</label>
+                        <input type="number" id="cmYearFrom" min="1990" max="2030">
+                    </div>
+                    <div class="form-group">
+                        <label for="cmMaxMileage">Max mileage</label>
+                        <input type="number" id="cmMaxMileage" min="0" step="1000">
+                    </div>
+                    <div class="form-group form-group--full">
+                        <label for="cmPostcode">Postcode (for live search radius)</label>
+                        <input type="text" id="cmPostcode" placeholder="e.g. N6 5AA">
+                    </div>
+                    <div class="form-group form-group--full">
+                        <label for="cmAdvantages">Why this make / model</label>
+                        <textarea id="cmAdvantages" rows="3" placeholder="Boot space, reliability, running costs…"></textarea>
+                    </div>
+                    <div class="form-group form-group--full">
+                        <label for="cmReviewLink">Parkers specs link</label>
+                        <input type="url" id="cmReviewLink" placeholder="https://www.parkers.co.uk/kia/ev2/suv-2026/specs/">
+                        <button type="button" id="cmParkersFetchBtn" class="btn-fetch-preview" style="margin-top: 0.5rem;">Fetch specs from Parkers</button>
+                    </div>
+                    <div id="cmParkersPreview" class="cars-parkers-preview" style="display:none;"></div>
+                    <input type="hidden" id="cmEngineSummary" value="">
+                    <input type="hidden" id="cmRangeSummary" value="">
+                    <input type="hidden" id="cmSpecsHighlights" value="">
+                    <div class="form-group">
+                        <label for="cmStatus">Status</label>
+                        <select id="cmStatus">
+                            <option value="researching">Researching</option>
+                            <option value="shortlist">Shortlist</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                    </div>
+                </div>
+                <input type="hidden" id="cmEditingId" value="">
+                <div class="form-actions">
+                    <button type="button" class="btn-cancel" id="carModelCancel">Cancel</button>
+                    <button type="submit" class="btn-submit">Save model</button>
+                </div>
+            </form>
+            <div id="carModelStatusMsg" class="upload-status" style="display: none;"></div>
+        </div>
+    </div>
+
+    <!-- Listing modal (existing fields) -->
     <div id="carModal" class="modal" style="display: none;">
         <div class="modal-content">
             <span class="close-modal" id="carModalClose" aria-label="Close">&times;</span>
-            <h2 id="carModalTitle">Add car</h2>
+            <h2 id="carModalTitle">Save advert</h2>
             <form id="carForm">
+                <div class="form-group" id="carModelLinkGroup" style="display:none;">
+                    <label for="carModelId">Link to research model</label>
+                    <select id="carModelId"><option value="">—</option></select>
+                </div>
                 <div class="form-group">
-                    <label for="carLink">Listing link *</label>
-                    <input type="url" id="carLink" required placeholder="Autotrader, Carwow, or Cazoo URL…">
+                    <label for="carLink">Autotrader listing link *</label>
+                    <input type="url" id="carLink" required placeholder="https://www.autotrader.co.uk/car-details/…">
                     <button type="button" id="carFetchBtn" class="btn-fetch-preview" style="margin-top: 0.5rem;">Fetch from link</button>
                 </div>
-                <div class="form-group">
-                    <label for="carTitle">Title</label>
-                    <input type="text" id="carTitle" placeholder="e.g. 2022 Kia Sportage">
-                </div>
-                <div class="form-group">
-                    <label for="carDerivative">Derivative / trim</label>
-                    <input type="text" id="carDerivative" placeholder="e.g. 1.6 T-GDi GT-Line Auto">
-                </div>
-                <div class="form-group">
-                    <label for="carPrice">Price</label>
-                    <input type="text" id="carPrice" placeholder="e.g. £20,300">
-                </div>
-                <div class="form-group">
-                    <label for="carMileage">Mileage</label>
-                    <input type="text" id="carMileage" placeholder="e.g. 40,425 miles">
-                </div>
-                <div class="form-group">
-                    <label for="carFuel">Fuel</label>
-                    <input type="text" id="carFuel" placeholder="e.g. Petrol Hybrid">
-                </div>
-                <div class="form-group">
-                    <label for="carBody">Body type</label>
-                    <input type="text" id="carBody" placeholder="e.g. SUV">
-                </div>
-                <div class="form-group">
-                    <label for="carTransmission">Transmission</label>
-                    <input type="text" id="carTransmission" placeholder="e.g. Automatic">
-                </div>
-                <div class="form-group">
-                    <label for="carSeller">Seller</label>
-                    <input type="text" id="carSeller" placeholder="Dealer name">
-                </div>
-                <div class="form-group">
-                    <label for="carSellerLocation">Seller location</label>
-                    <input type="text" id="carSellerLocation" placeholder="Town / area">
-                </div>
-                <div class="form-group">
-                    <label for="carImageUrl">Image URL</label>
-                    <input type="url" id="carImageUrl" placeholder="Optional">
-                </div>
-                <div class="form-group">
-                    <label for="carStatus">Status</label>
+                <div class="form-group"><label for="carTitle">Title</label><input type="text" id="carTitle"></div>
+                <div class="form-group"><label for="carPrice">Price</label><input type="text" id="carPrice"></div>
+                <div class="form-group"><label for="carMileage">Mileage</label><input type="text" id="carMileage"></div>
+                <div class="form-group"><label for="carStatus">Status</label>
                     <select id="carStatus">
                         <option value="Considering">Considering</option>
                         <option value="Shortlist">Shortlist</option>
@@ -116,12 +204,16 @@
                         <option value="Bought">Bought</option>
                     </select>
                 </div>
-                <div class="form-group">
-                    <label for="carNotes">Notes</label>
-                    <textarea id="carNotes" rows="2" placeholder="PCP quote, viewing date, pros/cons…"></textarea>
-                </div>
+                <div class="form-group"><label for="carNotes">Notes</label><textarea id="carNotes" rows="2"></textarea></div>
                 <input type="hidden" id="carEditingId" value="">
                 <input type="hidden" id="carAdvertId" value="">
+                <input type="hidden" id="carDerivative" value="">
+                <input type="hidden" id="carFuel" value="">
+                <input type="hidden" id="carBody" value="">
+                <input type="hidden" id="carTransmission" value="">
+                <input type="hidden" id="carSeller" value="">
+                <input type="hidden" id="carSellerLocation" value="">
+                <input type="hidden" id="carImageUrl" value="">
                 <input type="hidden" id="carMake" value="">
                 <input type="hidden" id="carModel" value="">
                 <input type="hidden" id="carYear" value="">
@@ -142,258 +234,672 @@
 
     <script>
     (function() {
-        function escapeHtml(s) {
+        function esc(s) {
             if (s == null) return '';
             return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
-        function statusClass(status) {
-            var s = (status || '').toLowerCase();
-            if (s === 'shortlist') return 'cars-status--shortlist';
-            if (s === 'rejected') return 'cars-status--rejected';
-            if (s === 'bought') return 'cars-status--bought';
-            return '';
+        function fmtMoney(n) {
+            if (n == null || n === '') return null;
+            return '£' + Number(n).toLocaleString('en-GB');
+        }
+        function budgetLabel(m) {
+            var a = m.target_price_min, b = m.target_price_max;
+            if (a && b) return fmtMoney(a) + ' – ' + fmtMoney(b);
+            if (b) return 'Up to ' + fmtMoney(b);
+            if (a) return 'From ' + fmtMoney(a);
+            return 'Set target budget';
         }
 
-        var all = [];
-        var loading = document.getElementById('carLoading');
-        var tableWrap = document.getElementById('carTableWrap');
-        var tableBody = document.getElementById('carTableBody');
-        var emptyEl = document.getElementById('carEmpty');
-        var statusFilter = document.getElementById('carStatusFilter');
-        var modal = document.getElementById('carModal');
-        var form = document.getElementById('carForm');
-        var statusMsg = document.getElementById('carStatusMsg');
+        var models = [], listings = [], bodyTypes = [], bodyFilter = '', meta = null;
+        var liveCache = {};
 
-        function fillForm(c) {
+        var makeWrap = document.getElementById('carsMakeWrap');
+        var modelsLoading = document.getElementById('carsModelsLoading');
+        var modelsEmpty = document.getElementById('carsModelsEmpty');
+
+        function openModal(el) {
+            el.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+        }
+        function closeModalEl(el) {
+            el.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+
+        function slugParkersSegment(s) {
+            return String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        }
+        function defaultParkersSpecsUrl(make, model) {
+            var mk = slugParkersSegment(make);
+            var md = slugParkersSegment(model);
+            return (mk && md) ? ('https://www.parkers.co.uk/' + mk + '/' + md + '/specs/') : '';
+        }
+        function showParkersPreview(data) {
+            var box = document.getElementById('cmParkersPreview');
+            if (!data || (!data.engine_summary && !data.range_summary)) {
+                box.style.display = 'none';
+                box.innerHTML = '';
+                return;
+            }
+            document.getElementById('cmEngineSummary').value = data.engine_summary || '';
+            document.getElementById('cmRangeSummary').value = data.range_summary || '';
+            document.getElementById('cmSpecsHighlights').value = data.specs_highlights || '';
+            if (data.fuel_type) document.getElementById('cmFuel').value = data.fuel_type;
+            box.innerHTML = ''
+                + (data.engine_summary ? '<p><strong>Engine</strong> ' + esc(data.engine_summary) + '</p>' : '')
+                + (data.range_summary ? '<p><strong>Range / economy</strong> ' + esc(data.range_summary) + '</p>' : '');
+            box.style.display = 'block';
+        }
+        function fetchParkersForForm() {
+            var link = document.getElementById('cmReviewLink').value.trim()
+                || defaultParkersSpecsUrl(
+                    document.getElementById('cmMake').value.trim(),
+                    document.getElementById('cmModel').value.trim()
+                );
+            if (!link) return Promise.reject(new Error('Enter a Parkers link or make & model'));
+            if (link.indexOf('parkers.co.uk') === -1) return Promise.reject(new Error('Use a parkers.co.uk specs URL'));
+            document.getElementById('cmReviewLink').value = link;
+            var btn = document.getElementById('cmParkersFetchBtn');
+            var prev = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Fetching…';
+            return fetch('/api/car-models/parkers-preview?url=' + encodeURIComponent(link))
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+                .then(function(res) {
+                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Fetch failed');
+                    showParkersPreview(res.d);
+                    return res.d;
+                })
+                .finally(function() { btn.disabled = false; btn.textContent = prev; });
+        }
+
+        function applyCatalogItem(item) {
+            if (!item) return;
+            document.getElementById('cmMake').value = item.make || '';
+            document.getElementById('cmModel').value = item.model || '';
+            if (item.body_type) document.getElementById('cmBody').value = item.body_type;
+            if (item.fuel_type) document.getElementById('cmFuel').value = item.fuel_type;
+            document.getElementById('cmReviewLink').value = item.parkers_specs_url || item.review_link
+                || defaultParkersSpecsUrl(item.make, item.model);
+            showParkersPreview(null);
+        }
+
+        function hideCatalogDropdown(el) {
+            if (el) el.style.display = 'none';
+        }
+
+        function renderCatalogDropdown(dropdownEl, items, onPick) {
+            if (!items.length) {
+                dropdownEl.innerHTML = '<p class="cars-catalog-empty">No matches — try another spelling or add make and model manually below.</p>';
+                dropdownEl.style.display = 'block';
+                return;
+            }
+            dropdownEl.innerHTML = items.map(function(item, idx) {
+                var meta = [item.body_type, item.fuel_type].filter(Boolean).join(' · ');
+                if (item.guessed) meta = (meta ? meta + ' · ' : '') + 'Suggested';
+                return '<button type="button" class="cars-catalog-item" role="option" data-idx="' + idx + '">'
+                    + '<span><strong>' + esc(item.make) + '</strong> ' + esc(item.model) + '</span>'
+                    + '<span class="cars-catalog-item-meta">' + esc(meta || 'Add') + '</span></button>';
+            }).join('');
+            dropdownEl.style.display = 'block';
+            dropdownEl.querySelectorAll('.cars-catalog-item').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    onPick(items[Number(btn.dataset.idx)]);
+                });
+            });
+        }
+
+        function fetchCatalog(query, dropdownEl, onPick) {
+            var q = (query || '').trim();
+            if (q.length < 2 && !bodyFilter) {
+                hideCatalogDropdown(dropdownEl);
+                return;
+            }
+            var params = new URLSearchParams();
+            if (q) params.set('q', q);
+            if (bodyFilter) params.set('body_type', bodyFilter);
+            params.set('limit', '20');
+            fetch('/api/car-models/catalog?' + params.toString())
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    renderCatalogDropdown(dropdownEl, data.items || [], onPick);
+                })
+                .catch(function() { hideCatalogDropdown(dropdownEl); });
+        }
+
+        var catalogDebounce = null;
+        function wireCatalogSearch(inputEl, dropdownEl, onPick) {
+            inputEl.addEventListener('input', function() {
+                clearTimeout(catalogDebounce);
+                var val = inputEl.value;
+                catalogDebounce = setTimeout(function() {
+                    fetchCatalog(val, dropdownEl, onPick);
+                }, 220);
+            });
+            inputEl.addEventListener('focus', function() {
+                if (inputEl.value.trim().length >= 2 || bodyFilter) {
+                    fetchCatalog(inputEl.value, dropdownEl, onPick);
+                }
+            });
+        }
+
+        function pickFromCatalog(item, openForm) {
+            hideCatalogDropdown(document.getElementById('carsCatalogDropdown'));
+            hideCatalogDropdown(document.getElementById('cmCatalogDropdown'));
+            var mainSearch = document.getElementById('carsCatalogSearch');
+            var modalSearch = document.getElementById('cmCatalogSearch');
+            if (mainSearch) mainSearch.value = (item.make + ' ' + item.model).trim();
+            if (modalSearch) modalSearch.value = (item.make + ' ' + item.model).trim();
+            if (openForm) {
+                openModelModal({});
+            }
+            applyCatalogItem(item);
+            fetchParkersForForm().catch(function() {});
+        }
+
+        function loadMeta() {
+            return fetch('/api/car-models/meta').then(function(r) { return r.json(); }).then(function(d) {
+                meta = d;
+                bodyTypes = d.body_types || [];
+                var note = document.getElementById('carsSourceNote');
+                var specs = d.specs_source || {};
+                var src = d.listing_source || {};
+                document.getElementById('carsSourceText').textContent = (specs.why || '') + ' ' + (src.why || '');
+                if (specs.url) document.getElementById('carsSpecsLink').href = specs.url;
+                if (src.url) document.getElementById('carsSourceLink').href = src.url;
+                note.style.display = 'flex';
+                var bodySelect = document.getElementById('cmBody');
+                bodySelect.innerHTML = '<option value="">—</option>' + bodyTypes.map(function(b) {
+                    return '<option value="' + esc(b) + '">' + esc(b) + '</option>';
+                }).join('');
+                var chips = document.getElementById('carsBodyChips');
+                chips.innerHTML = '<button type="button" class="cars-chip is-active" data-body="">All types</button>'
+                    + bodyTypes.map(function(b) {
+                        return '<button type="button" class="cars-chip" data-body="' + esc(b) + '">' + esc(b) + '</button>';
+                    }).join('');
+                chips.querySelectorAll('.cars-chip').forEach(function(btn) {
+                    btn.addEventListener('click', function() {
+                        bodyFilter = btn.dataset.body || '';
+                        chips.querySelectorAll('.cars-chip').forEach(function(c) {
+                            c.classList.toggle('is-active', c === btn);
+                        });
+                        renderModels();
+                        var cs = document.getElementById('carsCatalogSearch');
+                        if (cs && (cs.value.trim().length >= 2 || bodyFilter)) {
+                            fetchCatalog(cs.value, document.getElementById('carsCatalogDropdown'), function(item) {
+                                pickFromCatalog(item, true);
+                            });
+                        }
+                    });
+                });
+                wireCatalogSearch(
+                    document.getElementById('carsCatalogSearch'),
+                    document.getElementById('carsCatalogDropdown'),
+                    function(item) { pickFromCatalog(item, true); }
+                );
+                wireCatalogSearch(
+                    document.getElementById('cmCatalogSearch'),
+                    document.getElementById('cmCatalogDropdown'),
+                    function(item) { pickFromCatalog(item, false); }
+                );
+                document.addEventListener('click', function(e) {
+                    if (!e.target.closest('.cars-search-box') && !e.target.closest('.cars-modal-search')) {
+                        hideCatalogDropdown(document.getElementById('carsCatalogDropdown'));
+                        hideCatalogDropdown(document.getElementById('cmCatalogDropdown'));
+                    }
+                });
+            });
+        }
+
+        function filteredModels() {
+            var sf = (document.getElementById('carModelStatusFilter').value || '').trim();
+            return models.filter(function(m) {
+                if (sf && (m.status || 'researching') !== sf) return false;
+                if (bodyFilter && (m.body_type || '') !== bodyFilter) return false;
+                return true;
+            });
+        }
+
+        function groupByMake(list) {
+            var map = {};
+            list.forEach(function(m) {
+                var mk = m.make || 'Other';
+                if (!map[mk]) map[mk] = [];
+                map[mk].push(m);
+            });
+            return Object.keys(map).sort().map(function(k) { return { make: k, items: map[k] }; });
+        }
+
+        function renderLiveBlock(modelId, container) {
+            var data = liveCache[modelId];
+            if (!data) {
+                container.innerHTML = '<p class="cars-live-hint">Click Refresh stock to load used adverts.</p>';
+                return;
+            }
+            if (data.hint) {
+                container.innerHTML = '<p class="cars-live-hint">' + esc(data.hint) + ' '
+                    + '<a href="' + esc(data.search_url) + '" target="_blank" rel="noopener">Open full search ↗</a></p>';
+            }
+            var items = data.listings || [];
+            if (!items.length) {
+                container.innerHTML = (container.innerHTML || '') + '<p class="cars-live-hint">No previews — '
+                    + '<a href="' + esc(data.search_url) + '" target="_blank" rel="noopener">search on Autotrader ↗</a></p>';
+                return;
+            }
+            container.innerHTML = '<ul class="cars-live-list">' + items.map(function(it) {
+                return '<li class="cars-live-item"><a href="' + esc(it.link) + '" target="_blank" rel="noopener">'
+                    + esc(it.title || ('Advert ' + it.advert_id)) + '</a>'
+                    + '<span class="cars-live-price">' + esc(it.price || '') + '</span>'
+                    + '<button type="button" class="cars-btn cars-btn--sm" data-save-link="' + esc(it.link) + '" data-model-id="' + modelId + '">Save</button></li>';
+            }).join('') + '</ul>';
+            container.querySelectorAll('[data-save-link]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    openListingModal({ link: btn.dataset.saveLink, model_id: btn.dataset.modelId });
+                });
+            });
+        }
+
+        function renderModels() {
+            var list = filteredModels();
+            document.getElementById('carsStatModels').textContent = models.length;
+            document.getElementById('carsStatShortlist').textContent = models.filter(function(m) { return m.status === 'shortlist'; }).length;
+            modelsLoading.style.display = 'none';
+            if (!models.length) {
+                makeWrap.innerHTML = '';
+                modelsEmpty.style.display = 'block';
+                return;
+            }
+            modelsEmpty.style.display = 'none';
+            if (!list.length) {
+                makeWrap.innerHTML = '<p class="cars-empty">No models match these filters.</p>';
+                return;
+            }
+            var groups = groupByMake(list);
+            makeWrap.innerHTML = groups.map(function(g) {
+                return '<section class="cars-make-block"><h2 class="cars-make-title">' + esc(g.make)
+                    + ' <span>' + g.items.length + ' model' + (g.items.length === 1 ? '' : 's') + '</span></h2>'
+                    + '<div class="cars-model-grid">' + g.items.map(function(m) {
+                        var st = m.status || 'researching';
+                        var cardClass = 'cars-model-card' + (st === 'shortlist' ? ' is-shortlist' : '') + (st === 'rejected' ? ' is-rejected' : '');
+                        var tags = '';
+                        if (m.body_type) tags += '<span class="cars-tag">' + esc(m.body_type) + '</span>';
+                        if (m.fuel_type) tags += '<span class="cars-tag cars-tag--fuel">' + esc(m.fuel_type) + '</span>';
+                        if (st !== 'researching') tags += '<span class="cars-tag cars-tag--status-' + st + '">' + esc(st) + '</span>';
+                        return '<article class="' + cardClass + '" data-id="' + m.id + '">'
+                            + '<div class="cars-model-head"><h3 class="cars-model-name">' + esc(m.model) + '</h3></div>'
+                            + '<div class="cars-model-tags">' + tags + '</div>'
+                            + '<div class="cars-budget">' + esc(budgetLabel(m))
+                            + (m.year_from ? '<span> · ' + esc(String(m.year_from)) + '+</span>' : '')
+                            + (m.max_mileage ? '<span> · ≤' + Number(m.max_mileage).toLocaleString() + ' mi</span>' : '')
+                            + '</div>'
+                            + (m.advantages ? '<p class="cars-pros"><strong>Why consider it</strong>' + esc(m.advantages) + '</p>' : '')
+                            + (m.engine_summary ? '<p class="cars-specs-line"><strong>Engine</strong>' + esc(m.engine_summary) + '</p>' : '')
+                            + (m.range_summary ? '<p class="cars-specs-line"><strong>Range / economy</strong>' + esc(m.range_summary) + '</p>' : '')
+                            + '<div class="cars-model-links">'
+                            + '<a href="' + esc(m.review_link || m.parkers_default_link || '#') + '" target="_blank" rel="noopener">Parkers specs ↗</a>'
+                            + '<a href="' + esc(m.search_url) + '" target="_blank" rel="noopener">Autotrader stock ↗</a>'
+                            + '</div>'
+                            + '<div class="cars-model-actions">'
+                            + '<button type="button" class="cars-btn cars-btn--sm" data-parkers="' + m.id + '">Sync Parkers</button>'
+                            + '<button type="button" class="cars-btn cars-btn--sm cars-btn--primary" data-live="' + m.id + '">Refresh stock</button>'
+                            + '<button type="button" class="cars-btn cars-btn--sm" data-edit-model="' + m.id + '">Edit</button>'
+                            + '<button type="button" class="cars-btn cars-btn--sm" data-del-model="' + m.id + '">Remove</button>'
+                            + '</div>'
+                            + '<div class="cars-live" id="cars-live-' + m.id + '"></div>'
+                            + '</article>';
+                    }).join('') + '</div></section>';
+            }).join('');
+
+            makeWrap.querySelectorAll('[data-parkers]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    btn.disabled = true;
+                    fetch('/api/car-models/' + btn.dataset.parkers + '/fetch-parkers', { method: 'POST' })
+                        .then(function(r) { return r.json(); })
+                        .then(function() { return loadModels(); })
+                        .catch(function() { alert('Could not fetch Parkers specs'); })
+                        .finally(function() { btn.disabled = false; });
+                });
+            });
+            makeWrap.querySelectorAll('[data-live]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    var id = btn.dataset.live;
+                    var panel = document.getElementById('cars-live-' + id);
+                    panel.classList.add('is-open');
+                    btn.disabled = true;
+                    btn.textContent = 'Loading…';
+                    fetch('/api/car-models/' + id + '/search')
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            liveCache[id] = d;
+                            renderLiveBlock(id, panel);
+                        })
+                        .catch(function() { panel.innerHTML = '<p class="cars-live-hint">Search failed — try opening Autotrader manually.</p>'; })
+                        .finally(function() { btn.disabled = false; btn.textContent = 'Refresh stock'; });
+                });
+            });
+            makeWrap.querySelectorAll('[data-edit-model]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    var m = models.find(function(x) { return String(x.id) === btn.dataset.editModel; });
+                    if (m) openModelModal(m);
+                });
+            });
+            makeWrap.querySelectorAll('[data-del-model]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    if (!confirm('Remove this model from research?')) return;
+                    fetch('/api/car-models/' + btn.dataset.delModel, { method: 'DELETE' }).then(loadModels);
+                });
+            });
+        }
+
+        function loadModels() {
+            modelsLoading.style.display = 'block';
+            return fetch('/api/car-models')
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+                .then(function(res) {
+                    if (!res.ok && res.d && res.d.code === 'car_models_table_missing') {
+                        document.getElementById('carsDbMissing').style.display = 'block';
+                        models = [];
+                    } else {
+                        models = Array.isArray(res.d) ? res.d : [];
+                    }
+                    syncModelSelect();
+                    renderModels();
+                })
+                .catch(function() { modelsLoading.style.display = 'none'; });
+        }
+
+        function syncModelSelect() {
+            var sel = document.getElementById('carModelId');
+            var cur = sel.value;
+            sel.innerHTML = '<option value="">—</option>' + models.map(function(m) {
+                return '<option value="' + m.id + '">' + esc(m.make + ' ' + m.model) + '</option>';
+            }).join('');
+            if (cur) sel.value = cur;
+            document.getElementById('carModelLinkGroup').style.display = models.length ? 'block' : 'none';
+        }
+
+        function openModelModal(m) {
+            m = m || {};
+            document.getElementById('carModelModalTitle').textContent = m.id ? 'Edit model' : 'Add model';
+            document.getElementById('cmEditingId').value = m.id || '';
+            document.getElementById('cmMake').value = m.make || '';
+            document.getElementById('cmModel').value = m.model || '';
+            document.getElementById('cmBody').value = m.body_type || '';
+            document.getElementById('cmFuel').value = m.fuel_type || '';
+            document.getElementById('cmPriceMin').value = m.target_price_min || '';
+            document.getElementById('cmPriceMax').value = m.target_price_max || '';
+            document.getElementById('cmYearFrom').value = m.year_from || '';
+            document.getElementById('cmMaxMileage').value = m.max_mileage || '';
+            document.getElementById('cmPostcode').value = m.postcode || localStorage.getItem('carSearchPostcode') || '';
+            document.getElementById('cmAdvantages').value = m.advantages || '';
+            document.getElementById('cmReviewLink').value = m.review_link || defaultParkersSpecsUrl(m.make, m.model);
+            document.getElementById('cmEngineSummary').value = m.engine_summary || '';
+            document.getElementById('cmRangeSummary').value = m.range_summary || '';
+            document.getElementById('cmSpecsHighlights').value = m.specs_highlights || '';
+            showParkersPreview(m.engine_summary || m.range_summary ? m : null);
+            document.getElementById('cmStatus').value = m.status || 'researching';
+            document.getElementById('cmCatalogSearch').value = m.id ? ((m.make || '') + ' ' + (m.model || '')).trim() : '';
+            document.getElementById('carModelStatusMsg').style.display = 'none';
+            hideCatalogDropdown(document.getElementById('cmCatalogDropdown'));
+            openModal(document.getElementById('carModelModal'));
+        }
+
+        document.getElementById('carModelAddBtn').addEventListener('click', function() { openModelModal({}); });
+        document.getElementById('carModelModalClose').addEventListener('click', function() { closeModalEl(document.getElementById('carModelModal')); });
+        document.getElementById('carModelCancel').addEventListener('click', function() { closeModalEl(document.getElementById('carModelModal')); });
+        document.getElementById('carModelStatusFilter').addEventListener('change', renderModels);
+
+        document.getElementById('carStarterBtn').addEventListener('click', function() {
+            fetch('/api/car-models/starter', { method: 'POST' }).then(function() { loadModels(); });
+        });
+
+        document.getElementById('cmParkersFetchBtn').addEventListener('click', function() {
+            fetchParkersForForm().catch(function(err) {
+                var msg = document.getElementById('carModelStatusMsg');
+                msg.style.display = 'block';
+                msg.className = 'upload-status error';
+                msg.textContent = err.message || 'Could not fetch Parkers';
+            });
+        });
+
+        document.getElementById('carModelForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            var id = document.getElementById('cmEditingId').value;
+            var pc = document.getElementById('cmPostcode').value.trim();
+            if (pc) localStorage.setItem('carSearchPostcode', pc);
+            var payload = {
+                make: document.getElementById('cmMake').value.trim(),
+                model: document.getElementById('cmModel').value.trim(),
+                body_type: document.getElementById('cmBody').value || null,
+                fuel_type: document.getElementById('cmFuel').value.trim() || null,
+                target_price_min: document.getElementById('cmPriceMin').value || null,
+                target_price_max: document.getElementById('cmPriceMax').value || null,
+                year_from: document.getElementById('cmYearFrom').value || null,
+                max_mileage: document.getElementById('cmMaxMileage').value || null,
+                postcode: pc || null,
+                advantages: document.getElementById('cmAdvantages').value.trim() || null,
+                review_link: document.getElementById('cmReviewLink').value.trim() || null,
+                engine_summary: document.getElementById('cmEngineSummary').value.trim() || null,
+                range_summary: document.getElementById('cmRangeSummary').value.trim() || null,
+                specs_highlights: document.getElementById('cmSpecsHighlights').value.trim() || null,
+                status: document.getElementById('cmStatus').value,
+                fetch_parkers: !document.getElementById('cmEngineSummary').value.trim()
+                    && !document.getElementById('cmRangeSummary').value.trim()
+            };
+            var url = id ? '/api/car-models/' + id : '/api/car-models';
+            var method = id ? 'PATCH' : 'POST';
+            fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+                .then(function(res) {
+                    if (!res.ok) throw new Error(res.d.error || 'Save failed');
+                    closeModalEl(document.getElementById('carModelModal'));
+                    loadModels();
+                })
+                .catch(function(err) {
+                    var msg = document.getElementById('carModelStatusMsg');
+                    msg.style.display = 'block';
+                    msg.className = 'upload-status error';
+                    msg.textContent = err.message;
+                });
+        });
+
+        /* Listings */
+        function openListingModal(c) {
             c = c || {};
+            document.getElementById('carModalTitle').textContent = c.id ? 'Edit advert' : 'Save advert';
             document.getElementById('carEditingId').value = c.id || '';
-            document.getElementById('carAdvertId').value = c.advert_id || '';
             document.getElementById('carLink').value = c.link || '';
             document.getElementById('carTitle').value = c.title || '';
-            document.getElementById('carDerivative').value = c.derivative || '';
             document.getElementById('carPrice').value = c.price || '';
             document.getElementById('carMileage').value = c.mileage || '';
-            document.getElementById('carFuel').value = c.fuel_type || '';
-            document.getElementById('carBody').value = c.body_type || '';
-            document.getElementById('carTransmission').value = c.transmission || '';
-            document.getElementById('carSeller').value = c.seller_name || '';
-            document.getElementById('carSellerLocation').value = c.seller_location || '';
-            document.getElementById('carImageUrl').value = c.image_url || '';
             document.getElementById('carStatus').value = c.status || 'Considering';
             document.getElementById('carNotes').value = c.notes || '';
+            document.getElementById('carModelId').value = c.model_id || '';
+            document.getElementById('carAdvertId').value = c.advert_id || '';
+            document.getElementById('carImageUrl').value = c.image_url || '';
             document.getElementById('carMake').value = c.make || '';
             document.getElementById('carModel').value = c.model || '';
             document.getElementById('carYear').value = c.year || '';
-            document.getElementById('carPriceAmount').value = c.price_amount || '';
-            document.getElementById('carMileageAmount').value = c.mileage_amount || '';
-            document.getElementById('carColour').value = c.colour || '';
-            document.getElementById('carEngine').value = c.engine || '';
-            document.getElementById('carOwners').value = c.owners || '';
-            document.getElementById('carRegistration').value = c.registration || '';
+            document.getElementById('carStatusMsg').style.display = 'none';
+            openModal(document.getElementById('carModal'));
         }
 
-        function openModal(c) {
-            document.getElementById('carModalTitle').textContent = (c && c.id) ? 'Edit car' : 'Add car';
-            document.getElementById('carSubmit').textContent = (c && c.id) ? 'Save changes' : 'Save';
-            fillForm(c || {});
-            statusMsg.style.display = 'none';
-            modal.style.display = 'flex';
-            document.body.style.overflow = 'hidden';
-        }
-
-        function closeModal() {
-            modal.style.display = 'none';
-            document.body.style.overflow = '';
-            form.reset();
-            document.getElementById('carEditingId').value = '';
-            statusMsg.style.display = 'none';
-        }
-
-        function render() {
-            var list = all.slice();
-            var sf = (statusFilter.value || '').trim();
-            if (sf) list = list.filter(function(c) { return (c.status || 'Considering') === sf; });
-
-            loading.style.display = 'none';
-            if (!all.length) {
-                tableWrap.style.display = 'none';
-                emptyEl.style.display = 'block';
-                emptyEl.textContent = 'No cars yet. Add a listing with the button above.';
-                return;
-            }
-            emptyEl.style.display = 'none';
-            if (!list.length) {
-                tableWrap.style.display = 'none';
-                emptyEl.style.display = 'block';
-                emptyEl.textContent = 'No cars match this status filter.';
-                return;
-            }
-            tableWrap.style.display = 'block';
-            tableBody.innerHTML = list.map(function(c) {
-                var img = (c.image_url || '').trim();
-                var imgHtml = img
-                    ? '<img src="' + escapeHtml(img) + '" alt="" class="cars-thumb" loading="lazy" onerror="this.outerHTML=\'<span class=\\\'cars-thumb--empty\\\'>No photo</span>\'">'
-                    : '<span class="cars-thumb--empty">No photo</span>';
-                var title = escapeHtml(c.title || 'Car');
-                var deriv = (c.derivative || '').trim();
-                var seller = [c.seller_name, c.seller_location].filter(Boolean).join(' · ');
-                var st = c.status || 'Considering';
-                var link = (c.link || '#').trim();
-                return '<tr data-id="' + c.id + '">'
-                    + '<td>' + imgHtml + '</td>'
-                    + '<td class="cars-title-cell"><strong>' + title + '</strong>'
-                    + (deriv ? '<span>' + escapeHtml(deriv) + '</span>' : '')
-                    + (c.registration ? '<span>' + escapeHtml(c.registration) + '</span>' : '')
-                    + '</td>'
-                    + '<td class="cars-price">' + escapeHtml(c.price || '—') + '</td>'
-                    + '<td>' + escapeHtml(c.mileage || '—') + '</td>'
-                    + '<td>' + escapeHtml(c.fuel_type || '—') + '</td>'
-                    + '<td>' + escapeHtml(c.body_type || '—') + '</td>'
-                    + '<td>' + escapeHtml(seller || '—') + '</td>'
-                    + '<td><span class="cars-status ' + statusClass(st) + '">' + escapeHtml(st) + '</span></td>'
-                    + '<td><div class="cars-actions">'
-                    + '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener">View</a>'
-                    + '<button type="button" class="car-edit-btn" data-id="' + c.id + '">Edit</button>'
-                    + '<button type="button" class="car-del-btn" data-id="' + c.id + '">Delete</button>'
-                    + '</div></td>'
-                    + '</tr>';
-            }).join('');
-
-            tableBody.querySelectorAll('.car-edit-btn').forEach(function(btn) {
-                btn.addEventListener('click', function() {
-                    var c = all.find(function(x) { return String(x.id) === String(btn.dataset.id); });
-                    if (c) openModal(c);
-                });
-            });
-            tableBody.querySelectorAll('.car-del-btn').forEach(function(btn) {
-                btn.addEventListener('click', function() {
-                    if (!confirm('Remove this car from your list?')) return;
-                    fetch('/api/cars/' + btn.dataset.id, { method: 'DELETE' }).then(function() { loadAll(); });
-                });
+        function openModelFromPaste(data) {
+            openModelModal({
+                make: data.make,
+                model: data.model,
+                body_type: data.body_type,
+                fuel_type: data.fuel_type,
+                review_link: data.review_link,
+                engine_summary: data.engine_summary,
+                range_summary: data.range_summary,
+                specs_highlights: data.specs_highlights
             });
         }
 
-        function loadAll() {
-            loading.style.display = 'block';
-            return fetch('/api/cars')
-                .then(function(r) { return r.json(); })
-                .then(function(data) {
-                    all = Array.isArray(data) ? data : [];
-                    render();
+        document.getElementById('carsPasteLinkForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            var input = document.getElementById('carsPasteLink');
+            var status = document.getElementById('carsPasteStatus');
+            var url = input.value.trim();
+            if (!url) return;
+            var btn = document.getElementById('carsPasteLinkBtn');
+            btn.disabled = true;
+            status.style.display = 'block';
+            status.className = 'cars-paste-status';
+            status.textContent = 'Reading link…';
+            fetch('/api/cars/from-link?url=' + encodeURIComponent(url))
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+                .then(function(res) {
+                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not use that link');
+                    var d = res.d;
+                    input.value = '';
+                    status.textContent = '';
+                    status.style.display = 'none';
+                    if (d.kind === 'parkers_model') {
+                        openModelFromPaste(d);
+                        return;
+                    }
+                    openListingModal(d);
                 })
-                .catch(function() {
-                    loading.style.display = 'none';
-                    emptyEl.style.display = 'block';
-                    emptyEl.textContent = 'Failed to load cars.';
+                .catch(function(err) {
+                    status.className = 'cars-paste-status is-error';
+                    status.textContent = err.message || 'Could not use that link';
+                })
+                .finally(function() { btn.disabled = false; });
+        });
+
+        function renderListings() {
+            var sf = document.getElementById('carStatusFilter').value;
+            var list = listings.filter(function(c) { return !sf || (c.status || 'Considering') === sf; });
+            document.getElementById('carsStatListings').textContent = listings.length;
+            document.getElementById('carLoading').style.display = 'none';
+            var grid = document.getElementById('carListingGrid');
+            var empty = document.getElementById('carEmpty');
+            if (!listings.length) {
+                grid.style.display = 'none';
+                empty.style.display = 'block';
+                return;
+            }
+            if (!list.length) {
+                grid.style.display = 'none';
+                empty.style.display = 'block';
+                empty.textContent = 'No adverts match filter.';
+                return;
+            }
+            empty.style.display = 'none';
+            grid.style.display = 'grid';
+            grid.innerHTML = list.map(function(c) {
+                var img = (c.image_url || '').trim();
+                var imgHtml = img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<img src="" alt="" style="background:#edf2f7;">';
+                return '<article class="cars-listing-card">'
+                    + imgHtml
+                    + '<div class="cars-listing-body"><strong>' + esc(c.title || 'Car') + '</strong>'
+                    + '<span class="cars-listing-meta">' + esc(c.price || '') + ' · ' + esc(c.mileage || '') + '</span>'
+                    + '<span class="cars-listing-meta">' + esc(c.status || 'Considering') + '</span>'
+                    + '</div>'
+                    + '<div class="cars-listing-foot">'
+                    + '<a href="' + esc(c.link) + '" target="_blank" rel="noopener">View</a>'
+                    + '<button type="button" data-edit-car="' + c.id + '">Edit</button>'
+                    + '<button type="button" data-del-car="' + c.id + '">Delete</button>'
+                    + '</div></article>';
+            }).join('');
+            grid.querySelectorAll('[data-edit-car]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    var c = listings.find(function(x) { return String(x.id) === btn.dataset.editCar; });
+                    if (c) openListingModal(c);
                 });
+            });
+            grid.querySelectorAll('[data-del-car]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    if (!confirm('Delete this advert?')) return;
+                    fetch('/api/cars/' + btn.dataset.delCar, { method: 'DELETE' }).then(loadListings);
+                });
+            });
         }
 
-        document.getElementById('carAddBtn').addEventListener('click', function() { openModal({}); });
-        document.getElementById('carModalClose').addEventListener('click', closeModal);
-        document.getElementById('carCancel').addEventListener('click', closeModal);
-        modal.addEventListener('click', function(e) { if (e.target === modal) closeModal(); });
-        statusFilter.addEventListener('change', render);
+        function loadListings() {
+            return fetch('/api/cars').then(function(r) { return r.json(); }).then(function(data) {
+                listings = Array.isArray(data) ? data : [];
+                renderListings();
+            });
+        }
+
+        document.getElementById('carListingAddBtn').addEventListener('click', function() { openListingModal({}); });
+        document.getElementById('carModalClose').addEventListener('click', function() { closeModalEl(document.getElementById('carModal')); });
+        document.getElementById('carCancel').addEventListener('click', function() { closeModalEl(document.getElementById('carModal')); });
+        document.getElementById('carStatusFilter').addEventListener('change', renderListings);
 
         document.getElementById('carFetchBtn').addEventListener('click', function() {
             var url = document.getElementById('carLink').value.trim();
             if (!url) return;
             var btn = document.getElementById('carFetchBtn');
-            var prev = btn.textContent;
             btn.disabled = true;
-            btn.textContent = 'Fetching…';
             fetch('/api/cars/preview?url=' + encodeURIComponent(url))
                 .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
                 .then(function(res) {
-                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Fetch failed');
+                    if (!res.ok) throw new Error(res.d.error || 'Fetch failed');
                     var d = res.d;
-                    if (d.link) document.getElementById('carLink').value = d.link;
-                    if (d.advert_id) document.getElementById('carAdvertId').value = d.advert_id;
+                    ['title','price','mileage','make','model','year','image_url','advert_id'].forEach(function(k) {
+                        var el = document.getElementById('car' + k.charAt(0).toUpperCase() + k.slice(1).replace(/_([a-z])/g, function(_, c) { return c.toUpperCase(); }));
+                        if (!el) {
+                            if (k === 'advert_id') document.getElementById('carAdvertId').value = d.advert_id || '';
+                            if (k === 'image_url') document.getElementById('carImageUrl').value = d.image_url || '';
+                            if (k === 'make') document.getElementById('carMake').value = d.make || '';
+                            if (k === 'model') document.getElementById('carModel').value = d.model || '';
+                            if (k === 'year') document.getElementById('carYear').value = d.year || '';
+                            return;
+                        }
+                    });
                     if (d.title) document.getElementById('carTitle').value = d.title;
-                    if (d.derivative) document.getElementById('carDerivative').value = d.derivative;
                     if (d.price) document.getElementById('carPrice').value = d.price;
                     if (d.mileage) document.getElementById('carMileage').value = d.mileage;
-                    if (d.fuel_type) document.getElementById('carFuel').value = d.fuel_type;
-                    if (d.body_type) document.getElementById('carBody').value = d.body_type;
-                    if (d.transmission) document.getElementById('carTransmission').value = d.transmission;
-                    if (d.seller_name) document.getElementById('carSeller').value = d.seller_name;
-                    if (d.seller_location) document.getElementById('carSellerLocation').value = d.seller_location;
+                    if (d.advert_id) document.getElementById('carAdvertId').value = d.advert_id;
                     if (d.image_url) document.getElementById('carImageUrl').value = d.image_url;
                     if (d.make) document.getElementById('carMake').value = d.make;
                     if (d.model) document.getElementById('carModel').value = d.model;
                     if (d.year) document.getElementById('carYear').value = d.year;
-                    if (d.price_amount != null) document.getElementById('carPriceAmount').value = d.price_amount;
-                    if (d.mileage_amount != null) document.getElementById('carMileageAmount').value = d.mileage_amount;
-                    if (d.colour) document.getElementById('carColour').value = d.colour;
-                    if (d.engine) document.getElementById('carEngine').value = d.engine;
-                    if (d.owners) document.getElementById('carOwners').value = d.owners;
-                    if (d.registration) document.getElementById('carRegistration').value = d.registration;
-                    if (!d.title && !d.price) {
-                        throw new Error('Could not read listing details from that page');
-                    }
-                    statusMsg.style.display = 'none';
                 })
                 .catch(function(err) {
-                    statusMsg.style.display = 'block';
-                    statusMsg.className = 'upload-status error';
-                    statusMsg.textContent = err.message || 'Could not fetch listing';
+                    var msg = document.getElementById('carStatusMsg');
+                    msg.style.display = 'block';
+                    msg.className = 'upload-status error';
+                    msg.textContent = err.message;
                 })
-                .finally(function() {
-                    btn.disabled = false;
-                    btn.textContent = prev;
-                });
+                .finally(function() { btn.disabled = false; });
         });
 
-        form.addEventListener('submit', function(e) {
+        document.getElementById('carForm').addEventListener('submit', function(e) {
             e.preventDefault();
             var id = document.getElementById('carEditingId').value;
-            var yearVal = document.getElementById('carYear').value;
-            var priceAmt = document.getElementById('carPriceAmount').value;
-            var mileageAmt = document.getElementById('carMileageAmount').value;
+            var mid = document.getElementById('carModelId').value;
             var payload = {
                 link: document.getElementById('carLink').value.trim(),
-                advert_id: document.getElementById('carAdvertId').value.trim() || null,
                 title: document.getElementById('carTitle').value.trim() || null,
-                derivative: document.getElementById('carDerivative').value.trim() || null,
-                make: document.getElementById('carMake').value.trim() || null,
-                model: document.getElementById('carModel').value.trim() || null,
-                year: yearVal ? parseInt(yearVal, 10) : null,
                 price: document.getElementById('carPrice').value.trim() || null,
-                price_amount: priceAmt ? parseFloat(priceAmt) : null,
                 mileage: document.getElementById('carMileage').value.trim() || null,
-                mileage_amount: mileageAmt ? parseInt(mileageAmt, 10) : null,
-                fuel_type: document.getElementById('carFuel').value.trim() || null,
-                body_type: document.getElementById('carBody').value.trim() || null,
-                transmission: document.getElementById('carTransmission').value.trim() || null,
-                colour: document.getElementById('carColour').value.trim() || null,
-                engine: document.getElementById('carEngine').value.trim() || null,
-                owners: document.getElementById('carOwners').value.trim() || null,
-                registration: document.getElementById('carRegistration').value.trim() || null,
-                seller_name: document.getElementById('carSeller').value.trim() || null,
-                seller_location: document.getElementById('carSellerLocation').value.trim() || null,
-                image_url: document.getElementById('carImageUrl').value.trim() || null,
                 status: document.getElementById('carStatus').value,
-                notes: document.getElementById('carNotes').value.trim() || null
+                notes: document.getElementById('carNotes').value.trim() || null,
+                advert_id: document.getElementById('carAdvertId').value || null,
+                image_url: document.getElementById('carImageUrl').value || null,
+                make: document.getElementById('carMake').value || null,
+                model: document.getElementById('carModel').value || null,
+                model_id: mid || null
             };
-            if (!payload.link) return;
-            var url = id ? '/api/cars/' + encodeURIComponent(id) : '/api/cars';
-            var method = id ? 'PATCH' : 'POST';
-            statusMsg.style.display = 'block';
-            statusMsg.className = 'upload-status loading';
-            statusMsg.textContent = 'Saving…';
-            fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
-                .then(function(res) {
-                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Save failed');
-                    closeModal();
-                    return loadAll();
-                })
-                .catch(function(err) {
-                    statusMsg.className = 'upload-status error';
-                    statusMsg.textContent = err.message || 'Save failed';
-                });
+            fetch(id ? '/api/cars/' + id : '/api/cars', {
+                method: id ? 'PATCH' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            }).then(function(r) { return r.json(); }).then(function() {
+                closeModalEl(document.getElementById('carModal'));
+                loadListings();
+            });
         });
 
-        loadAll();
+        loadMeta().then(function() {
+            loadModels();
+            loadListings();
+        });
     })();
     </script>
 </body>

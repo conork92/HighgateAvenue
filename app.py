@@ -1190,6 +1190,7 @@ def create_car():
             'image_url': (data.get('image_url') or '').strip() or None,
             'status': (data.get('status') or 'Considering').strip() or 'Considering',
             'notes': (data.get('notes') or '').strip() or None,
+            'model_id': data.get('model_id') if data.get('model_id') not in (None, '') else None,
         }
         r = supabase.table('ha_cars').insert(payload).execute()
         rows = r.data or []
@@ -1211,12 +1212,12 @@ def update_car(car_id):
             'link', 'advert_id', 'title', 'derivative', 'make', 'model', 'year',
             'price', 'price_amount', 'mileage', 'mileage_amount', 'fuel_type', 'body_type',
             'transmission', 'colour', 'engine', 'owners', 'registration',
-            'seller_name', 'seller_location', 'image_url', 'status', 'notes',
+            'seller_name', 'seller_location', 'image_url', 'status', 'notes', 'model_id',
         )
         for field in fields:
             if field in data:
                 val = data[field]
-                if field in ('year', 'mileage_amount'):
+                if field in ('year', 'mileage_amount', 'model_id'):
                     update_data[field] = val if val not in (None, '') else None
                 elif field == 'price_amount':
                     update_data[field] = val
@@ -1247,6 +1248,949 @@ def delete_car(car_id):
     except Exception as e:
         app.logger.error(f'Error deleting car: {e}')
         return jsonify({'error': str(e)}), 500
+
+
+CAR_BODY_TYPES = (
+    'SUV', 'Estate', 'MPV', 'Hatchback', 'Saloon', 'Coupe', 'Convertible', 'Pickup',
+)
+
+CAR_MODEL_STATUSES = ('researching', 'shortlist', 'rejected')
+
+_CAR_MODEL_STARTER = [
+    {
+        'make': 'Kia', 'model': 'Sportage', 'body_type': 'SUV', 'fuel_type': 'Hybrid',
+        'advantages': 'Strong value, long warranty, practical boot, good safety kit. Hybrid option for lower running costs.',
+        'target_price_min': 18000, 'target_price_max': 28000, 'year_from': 2020, 'max_mileage': 50000,
+    },
+    {
+        'make': 'Toyota', 'model': 'RAV4', 'body_type': 'SUV', 'fuel_type': 'Hybrid',
+        'advantages': 'Reliability reputation, hybrid efficiency, solid resale. Spacious for child seats and buggy.',
+        'target_price_min': 22000, 'target_price_max': 32000, 'year_from': 2019, 'max_mileage': 55000,
+    },
+    {
+        'make': 'Skoda', 'model': 'Karoq', 'body_type': 'SUV', 'fuel_type': 'Petrol',
+        'advantages': 'Clever cabin storage, straightforward tech, often cheaper than VW Group cousins for similar space.',
+        'target_price_min': 16000, 'target_price_max': 24000, 'year_from': 2019, 'max_mileage': 60000,
+    },
+    {
+        'make': 'Hyundai', 'model': 'Tucson', 'body_type': 'SUV', 'fuel_type': 'Hybrid',
+        'advantages': 'Comfortable ride, good equipment levels, hybrid variants; competitive against Sportage/Tucson class.',
+        'target_price_min': 18000, 'target_price_max': 27000, 'year_from': 2020, 'max_mileage': 50000,
+    },
+    {
+        'make': 'Mazda', 'model': 'CX-5', 'body_type': 'SUV', 'fuel_type': 'Petrol',
+        'advantages': 'Sharp to drive, upscale interior feel, reliable petrol engines (no hybrid in many used examples).',
+        'target_price_min': 17000, 'target_price_max': 26000, 'year_from': 2018, 'max_mileage': 65000,
+    },
+]
+
+
+def _car_catalog_entry(make, model, body_type, fuel_type=None, parkers_specs_url=None):
+    row = {'make': make, 'model': model, 'body_type': body_type, 'fuel_type': fuel_type}
+    if parkers_specs_url:
+        row['parkers_specs_url'] = parkers_specs_url
+    return row
+
+
+CAR_MAKE_MODEL_CATALOG = [
+    _car_catalog_entry(
+        'Kia', 'EV2', 'SUV', 'Electric',
+        parkers_specs_url='https://www.parkers.co.uk/kia/ev2/suv-2026/specs/',
+    ),
+    _car_catalog_entry('Kia', 'Sportage', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Kia', 'Niro', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Kia', 'Sorento', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Kia', 'Ceed', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Kia', 'Ceed Sportswagon', 'Estate', 'Petrol'),
+    _car_catalog_entry('Toyota', 'RAV4', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'Corolla Cross', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'C-HR', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'Yaris Cross', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'Prius', 'Hatchback', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'Corolla', 'Hatchback', 'Hybrid'),
+    _car_catalog_entry('Toyota', 'Corolla Touring Sports', 'Estate', 'Hybrid'),
+    _car_catalog_entry('Hyundai', 'Tucson', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Hyundai', 'Santa Fe', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Hyundai', 'Kona', 'SUV', 'Electric'),
+    _car_catalog_entry('Hyundai', 'i30', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Hyundai', 'i30 Tourer', 'Estate', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Karoq', 'SUV', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Kodiaq', 'SUV', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Octavia', 'Estate', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Octavia', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Superb Estate', 'Estate', 'Petrol'),
+    _car_catalog_entry('Skoda', 'Enyaq', 'SUV', 'Electric'),
+    _car_catalog_entry('Volkswagen', 'Tiguan', 'SUV', 'Petrol'),
+    _car_catalog_entry('Volkswagen', 'T-Roc', 'SUV', 'Petrol'),
+    _car_catalog_entry('Volkswagen', 'Golf', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Volkswagen', 'Golf Estate', 'Estate', 'Petrol'),
+    _car_catalog_entry('Volkswagen', 'ID.4', 'SUV', 'Electric'),
+    _car_catalog_entry('Volkswagen', 'Touran', 'MPV', 'Petrol'),
+    _car_catalog_entry('Volkswagen', 'Sharan', 'MPV', 'Diesel'),
+    _car_catalog_entry('Mazda', 'CX-5', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mazda', 'CX-30', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mazda', 'CX-60', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Mazda', 'Mazda3', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Honda', 'CR-V', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Honda', 'HR-V', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Honda', 'Jazz', 'Hatchback', 'Hybrid'),
+    _car_catalog_entry('Honda', 'Civic', 'Hatchback', 'Hybrid'),
+    _car_catalog_entry('Nissan', 'Qashqai', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Nissan', 'X-Trail', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Nissan', 'Leaf', 'Hatchback', 'Electric'),
+    _car_catalog_entry('Nissan', 'Ariya', 'SUV', 'Electric'),
+    _car_catalog_entry('Ford', 'Kuga', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Ford', 'Puma', 'SUV', 'Petrol'),
+    _car_catalog_entry('Ford', 'Focus Estate', 'Estate', 'Petrol'),
+    _car_catalog_entry('Ford', 'S-Max', 'MPV', 'Petrol'),
+    _car_catalog_entry('Ford', 'Galaxy', 'MPV', 'Diesel'),
+    _car_catalog_entry('BMW', 'X1', 'SUV', 'Petrol'),
+    _car_catalog_entry('BMW', 'X3', 'SUV', 'Petrol'),
+    _car_catalog_entry('BMW', '3 Series Touring', 'Estate', 'Petrol'),
+    _car_catalog_entry('BMW', 'iX1', 'SUV', 'Electric'),
+    _car_catalog_entry('Mercedes-Benz', 'GLA', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mercedes-Benz', 'GLB', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mercedes-Benz', 'GLC', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mercedes-Benz', 'B-Class', 'MPV', 'Petrol'),
+    _car_catalog_entry('Mercedes-Benz', 'C-Class Estate', 'Estate', 'Petrol'),
+    _car_catalog_entry('Audi', 'Q3', 'SUV', 'Petrol'),
+    _car_catalog_entry('Audi', 'Q5', 'SUV', 'Petrol'),
+    _car_catalog_entry('Audi', 'A4 Avant', 'Estate', 'Petrol'),
+    _car_catalog_entry('Audi', 'Q4 e-tron', 'SUV', 'Electric'),
+    _car_catalog_entry('Volvo', 'XC40', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Volvo', 'XC60', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Volvo', 'XC90', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Volvo', 'V60', 'Estate', 'Hybrid'),
+    _car_catalog_entry('Volvo', 'V90', 'Estate', 'Hybrid'),
+    _car_catalog_entry('Peugeot', '3008', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Peugeot', '5008', 'SUV', 'Petrol'),
+    _car_catalog_entry('Peugeot', '308', 'Hatchback', 'Petrol'),
+    _car_catalog_entry('Peugeot', '308 SW', 'Estate', 'Petrol'),
+    _car_catalog_entry('Renault', 'Captur', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Renault', 'Austral', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Renault', 'Scenic E-Tech', 'SUV', 'Electric'),
+    _car_catalog_entry('Renault', 'Grand Scenic', 'MPV', 'Diesel'),
+    _car_catalog_entry('Citroen', 'C4', 'SUV', 'Petrol'),
+    _car_catalog_entry('Citroen', 'C5 Aircross', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Citroen', 'Berlingo', 'MPV', 'Petrol'),
+    _car_catalog_entry('Citroen', 'Spacetourer', 'MPV', 'Diesel'),
+    _car_catalog_entry('Seat', 'Ateca', 'SUV', 'Petrol'),
+    _car_catalog_entry('Seat', 'Leon Estate', 'Estate', 'Petrol'),
+    _car_catalog_entry('Cupra', 'Formentor', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Cupra', 'Born', 'Hatchback', 'Electric'),
+    _car_catalog_entry('Dacia', 'Duster', 'SUV', 'Petrol'),
+    _car_catalog_entry('Dacia', 'Jogger', 'Estate', 'Hybrid'),
+    _car_catalog_entry('Mini', 'Countryman', 'SUV', 'Petrol'),
+    _car_catalog_entry('Mini', 'Electric Cooper', 'Hatchback', 'Electric'),
+    _car_catalog_entry('Land Rover', 'Discovery Sport', 'SUV', 'Diesel'),
+    _car_catalog_entry('Land Rover', 'Range Rover Evoque', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Land Rover', 'Defender 110', 'SUV', 'Diesel'),
+    _car_catalog_entry('Jeep', 'Compass', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Jeep', 'Avenger', 'SUV', 'Electric'),
+    _car_catalog_entry('Subaru', 'Forester', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Subaru', 'Outback', 'Estate', 'Petrol'),
+    _car_catalog_entry('Lexus', 'NX', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Lexus', 'RX', 'SUV', 'Hybrid'),
+    _car_catalog_entry('Tesla', 'Model 3', 'Saloon', 'Electric'),
+    _car_catalog_entry('Tesla', 'Model Y', 'SUV', 'Electric'),
+    _car_catalog_entry('MG', 'ZS', 'SUV', 'Electric'),
+    _car_catalog_entry('MG', 'HS', 'SUV', 'Hybrid'),
+]
+
+
+def _search_car_catalog(query, body_type=None, limit=25):
+    q = (query or '').strip().lower()
+    words = [w for w in re.split(r'\s+', q) if w]
+    limit = max(1, min(int(limit or 25), 50))
+    body = (body_type or '').strip()
+    results = []
+    for item in CAR_MAKE_MODEL_CATALOG:
+        if body and item.get('body_type') != body:
+            continue
+        hay = ' '.join(
+            str(item.get(k) or '')
+            for k in ('make', 'model', 'body_type', 'fuel_type')
+        ).lower()
+        if words and not all(w in hay for w in words):
+            continue
+        row = dict(item)
+        row['label'] = f"{item['make']} {item['model']}"
+        if row.get('parkers_specs_url'):
+            row['review_link'] = row['parkers_specs_url']
+        results.append(row)
+        if len(results) >= limit:
+            break
+    if not results and len(words) == 1 and len(words[0]) >= 2:
+        needle = words[0]
+        for item in CAR_MAKE_MODEL_CATALOG:
+            if body and item.get('body_type') != body:
+                continue
+            hay = f"{item.get('make', '')} {item.get('model', '')}".lower()
+            if needle not in hay:
+                continue
+            row = dict(item)
+            row['label'] = f"{item['make']} {item['model']}"
+            if row.get('parkers_specs_url'):
+                row['review_link'] = row['parkers_specs_url']
+            results.append(row)
+            if len(results) >= limit:
+                break
+    return results
+
+
+def _slugify_car_segment(value):
+    return re.sub(r'[^a-z0-9]+', '-', (value or '').strip().lower()).strip('-')
+
+
+def _parkers_make_model_slug(value):
+    """Parkers URLs use lowercase hyphenated slugs (e.g. kia, sportage, ev2)."""
+    return re.sub(r'[^a-z0-9]+', '', (value or '').strip().lower())
+
+
+def _parkers_specs_url(make, model):
+    make_s = _slugify_car_segment(make)
+    model_s = _slugify_car_segment(model) or _parkers_make_model_slug(model)
+    if not make_s or not model_s:
+        return None
+    return f'https://www.parkers.co.uk/{make_s}/{model_s}/specs/'
+
+
+def _normalize_catalog_model_token(token):
+    t = (token or '').strip()
+    if not t:
+        return t
+    if re.match(r'^ev\d+$', t, re.I):
+        return t.upper()
+    if re.match(r'^[a-z]\d', t, re.I):
+        return t.upper()
+    if '-' in t and len(t) <= 8:
+        return '-'.join(p.upper() if len(p) <= 2 else p.title() for p in t.split('-'))
+    return t.title()
+
+
+def _catalog_guess_from_query(query):
+    """When the static catalog misses, build make + model from typed text (e.g. Kia EV2)."""
+    q = (query or '').strip()
+    if len(q) < 3:
+        return None
+    parts = re.split(r'\s+', q, maxsplit=1)
+    if len(parts) < 2:
+        return None
+    make = parts[0].strip().title()
+    if make.lower() in ('mercedes', 'mercedes benz'):
+        make = 'Mercedes-Benz'
+    model = ' '.join(_normalize_catalog_model_token(w) for w in parts[1].split())
+    if not make or not model:
+        return None
+    parkers = _parkers_specs_url(make, model)
+    return {
+        'make': make,
+        'model': model,
+        'body_type': None,
+        'fuel_type': None,
+        'label': f'{make} {model}',
+        'guessed': True,
+        'parkers_specs_url': parkers,
+        'review_link': parkers,
+    }
+
+
+def _is_parkers_url(url):
+    return 'parkers.co.uk' in (url or '').lower()
+
+
+def _normalize_parkers_specs_url(url):
+    clean = (url or '').split('#')[0].strip()
+    if not clean:
+        return None
+    if not clean.startswith(('http://', 'https://')):
+        clean = 'https://' + clean.lstrip('/')
+    parsed = urlparse(clean)
+    if not _is_parkers_url(clean):
+        return clean
+    path = (parsed.path or '').rstrip('/')
+    if not path.endswith('/specs'):
+        path = path + '/specs'
+    return urlunparse((parsed.scheme, parsed.netloc, path + '/', '', '', ''))
+
+
+def _parse_parkers_spec_highlights(html):
+    labels = re.findall(
+        r'class="specs-result-item__detail-list__item__label[^"]*">([^<]+)</span>',
+        html or '',
+        re.I,
+    )
+    values = re.findall(
+        r'class="specs-result-item__detail-list__item__value">([^<]+)',
+        html or '',
+        re.I,
+    )
+    labels = [re.sub(r'\s+', ' ', unescape(l)).strip().lower() for l in labels]
+    values = [re.sub(r'\s+', ' ', unescape(v)).strip() for v in values]
+    engines = set()
+    range_miles = []
+    mpg_vals = []
+    consumption = set()
+    pair_count = min(len(labels), len(values))
+    for i in range(pair_count):
+        lab = labels[i]
+        val = values[i]
+        if lab == 'engine type':
+            engines.add(val)
+        elif lab == 'electric range':
+            rm = re.search(r'(\d+)\s*miles', val, re.I)
+            if rm:
+                range_miles.append(int(rm.group(1)))
+        elif 'mpg' in val.lower() or 'mpg' in lab:
+            mpg_m = re.search(r'([\d.]+)\s*mpg', val, re.I)
+            if mpg_m:
+                mpg_vals.append(float(mpg_m.group(1)))
+        elif 'consumption' in lab or 'mpg' in lab:
+            mpg_m = re.search(r'([\d.]+)\s*mpg', val, re.I)
+            if mpg_m:
+                mpg_vals.append(float(mpg_m.group(1)))
+            elif val:
+                consumption.add(val)
+
+    engine_list = sorted(engines)
+    if engine_list:
+        engine_summary = ' · '.join(engine_list[:3])
+        if len(engine_list) > 3:
+            engine_summary += f' (+{len(engine_list) - 3} more)'
+    else:
+        engine_summary = None
+
+    range_summary = None
+    if range_miles:
+        best = max(range_miles)
+        range_summary = f'Up to {best} miles (electric)'
+    elif mpg_vals:
+        range_summary = f'Up to {max(mpg_vals):.1f} mpg (best on Parkers page)'
+    elif consumption:
+        range_summary = next(iter(consumption))
+
+    highlight_lines = []
+    if engine_summary:
+        highlight_lines.append(f'Engine: {engine_summary}')
+    if range_summary:
+        highlight_lines.append(f'Range / economy: {range_summary}')
+    specs_highlights = '\n'.join(highlight_lines) if highlight_lines else None
+    return engine_summary, range_summary, specs_highlights
+
+
+def _parse_parkers_specs_html(html, url):
+    clean_url = _normalize_parkers_specs_url(url)
+    fuel_type = None
+    make = None
+    model = None
+    vehicle_name = None
+    fm = re.search(r'"fuelType"\s*:\s*"([^"]+)"', html or '', re.I)
+    if fm:
+        fuel_type = fm.group(1).replace('NotSet', '').strip() or None
+    make_m = re.search(r'"makeName"\s*:\s*"([^"]+)"', html or '', re.I)
+    if make_m:
+        make = make_m.group(1).strip()
+    range_m = re.search(r'"rangeName"\s*:\s*"([^"]+)"', html or '', re.I)
+    if range_m:
+        model = range_m.group(1).strip()
+    vn = re.search(r'"vehicleName"\s*:\s*"([^"]+)"', html or '', re.I)
+    if vn:
+        vehicle_name = vn.group(1).strip()
+    body_style = None
+    bs = re.search(r'"bodyStyle"\s*:\s*"([^"]+)"', html or '', re.I)
+    if bs:
+        body_style = bs.group(1).strip()
+    if not make or not model:
+        title_m = re.search(r'<title>([^<]+)</title>', html or '', re.I)
+        if title_m:
+            title = unescape(title_m.group(1))
+            tm = re.match(r'^(.+?)\s+specs\s*&', title, re.I)
+            if tm and not vehicle_name:
+                vehicle_name = tm.group(1).strip()
+
+    engine_summary, range_summary, specs_highlights = _parse_parkers_spec_highlights(html)
+
+    if fuel_type:
+        fuel_type = fuel_type.title()
+        if fuel_type.lower() == 'electric':
+            fuel_type = 'Electric'
+
+    return {
+        'link': clean_url,
+        'make': make,
+        'model': model,
+        'vehicle_name': vehicle_name,
+        'fuel_type': fuel_type,
+        'body_style': body_style,
+        'engine_summary': engine_summary,
+        'range_summary': range_summary,
+        'specs_highlights': specs_highlights,
+        'website_name': 'Parkers',
+    }
+
+
+def _fetch_parkers_specs(url):
+    clean_url = _normalize_parkers_specs_url(url)
+    if not clean_url or not _is_parkers_url(clean_url):
+        return None
+    try:
+        r = requests.get(clean_url, headers=_CAR_LISTING_HEADERS, timeout=22)
+        r.raise_for_status()
+        parsed = _parse_parkers_specs_html(r.text, clean_url)
+        if parsed.get('engine_summary') or parsed.get('range_summary') or parsed.get('fuel_type'):
+            return parsed
+        if parsed.get('vehicle_name') or parsed.get('make'):
+            return parsed
+    except Exception as e:
+        app.logger.warning(f'Parkers fetch failed for {clean_url}: {e}')
+    return None
+
+
+def _apply_parkers_fields_to_model_payload(payload, parkers):
+    if not parkers:
+        return payload
+    for key in ('engine_summary', 'range_summary', 'specs_highlights'):
+        if parkers.get(key):
+            payload[key] = parkers[key]
+    if parkers.get('fuel_type') and not payload.get('fuel_type'):
+        payload['fuel_type'] = parkers['fuel_type']
+    if parkers.get('link'):
+        payload['review_link'] = parkers['link']
+    payload['specs_fetched_at'] = datetime.now(timezone.utc).isoformat()
+    return payload
+
+
+def _autotrader_model_page_url(make, model):
+    make_s = _slugify_car_segment(make)
+    model_s = _slugify_car_segment(model)
+    if not make_s or not model_s:
+        return None
+    return f'https://www.autotrader.co.uk/cars/new/{make_s}/{model_s}'
+
+
+def _autotrader_review_search_url(make, model):
+    q = f'{make} {model} review'.strip()
+    return f'https://www.autotrader.co.uk/content/car-reviews?q={quote(q)}'
+
+
+def _build_autotrader_search_url(
+    make,
+    model,
+    postcode=None,
+    price_from=None,
+    price_to=None,
+    year_from=None,
+    year_to=None,
+    max_mileage=None,
+    fuel_type=None,
+    body_type=None,
+    page=1,
+):
+    params = [
+        ('channel', 'cars'),
+        ('advertising-location', 'at_cars'),
+        ('include-delivery-option', 'on'),
+        ('sort', 'price-asc'),
+        ('make', (make or '').strip()),
+        ('model', (model or '').strip()),
+    ]
+    pc = (postcode or os.getenv('CAR_SEARCH_POSTCODE') or '').strip().replace(' ', '')
+    if pc:
+        params.append(('postcode', pc))
+        params.append(('radius', '1500'))
+    if price_from not in (None, ''):
+        params.append(('price-from', str(int(price_from))))
+    if price_to not in (None, ''):
+        params.append(('price-to', str(int(price_to))))
+    if year_from not in (None, ''):
+        params.append(('year-from', str(int(year_from))))
+    if year_to not in (None, ''):
+        params.append(('year-to', str(int(year_to))))
+    if max_mileage not in (None, ''):
+        params.append(('maximum-mileage', str(int(max_mileage))))
+    if (fuel_type or '').strip():
+        params.append(('fuel-type', fuel_type.strip().lower().replace(' ', '-')))
+    if (body_type or '').strip():
+        params.append(('body-type', body_type.strip().lower()))
+    if page and int(page) > 1:
+        params.append(('page', str(int(page))))
+    query = urlencode(params)
+    return f'https://www.autotrader.co.uk/car-search?{query}'
+
+
+def _parse_autotrader_search_html(html):
+    """Best-effort parse of search results; Autotrader may block datacentre requests."""
+    if not html or _cazoo_page_is_blocked(html):
+        return []
+    seen_ids = set()
+    listings = []
+
+    for m in re.finditer(
+        r'https://www\.autotrader\.co\.uk/car-details/(\d+)[^"\'\s<]*',
+        html,
+        re.I,
+    ):
+        advert_id = m.group(1)
+        if advert_id in seen_ids:
+            continue
+        seen_ids.add(advert_id)
+        link = f'https://www.autotrader.co.uk/car-details/{advert_id}'
+        listings.append({
+            'advert_id': advert_id,
+            'link': link,
+            'title': None,
+            'price': None,
+            'mileage': None,
+            'year': None,
+        })
+
+    for item in listings:
+        aid = item['advert_id']
+        ctx_pat = rf'car-details/{aid}[^"]*".{{0,1200}}?£([\d,]+)'
+        cm = re.search(ctx_pat, html, re.I | re.S)
+        if cm:
+            item['price'] = f'£{cm.group(1)}'
+        title_m = re.search(
+            rf'car-details/{aid}[^>]*>[^<]*<[^>]*>([^<]{{8,80}})</',
+            html,
+            re.I | re.S,
+        )
+        if title_m:
+            item['title'] = re.sub(r'\s+', ' ', title_m.group(1)).strip()
+
+    for m in re.finditer(
+        r'"advertId"\s*:\s*"(\d+)".{0,800}?"title"\s*:\s*"([^"]+)".{0,400}?"price"\s*:\s*"?([^",}]+)',
+        html,
+        re.I | re.S,
+    ):
+        advert_id = m.group(1)
+        if advert_id in seen_ids:
+            continue
+        seen_ids.add(advert_id)
+        price_raw = m.group(3).strip()
+        price = price_raw if price_raw.startswith('£') else (
+            f'£{int(float(price_raw)):,}' if price_raw.replace('.', '', 1).isdigit() else price_raw
+        )
+        listings.append({
+            'advert_id': advert_id,
+            'link': f'https://www.autotrader.co.uk/car-details/{advert_id}',
+            'title': m.group(2).replace('\\u002F', '/'),
+            'price': price,
+            'mileage': None,
+            'year': None,
+        })
+
+    return listings[:24]
+
+
+def _fetch_autotrader_search_listings(make, model, **kwargs):
+    search_url = _build_autotrader_search_url(make, model, **kwargs)
+    blocked = False
+    listings = []
+    try:
+        r = requests.get(search_url, headers=_CAR_LISTING_HEADERS, timeout=20)
+        if r.status_code in (403, 429) or 'Just a moment' in (r.text or ''):
+            blocked = True
+        else:
+            listings = _parse_autotrader_search_html(r.text)
+    except Exception as e:
+        app.logger.warning(f'Autotrader search fetch failed: {e}')
+        blocked = True
+    return {
+        'search_url': search_url,
+        'listings': listings,
+        'blocked': blocked,
+        'source': 'autotrader',
+    }
+
+
+def _car_model_row_to_json(row):
+    row = dict(row)
+    make = row.get('make') or ''
+    model = row.get('model') or ''
+    if not row.get('review_link'):
+        row['review_link'] = _parkers_specs_url(make, model)
+    row['parkers_default_link'] = _parkers_specs_url(make, model)
+    row['review_search_link'] = _autotrader_review_search_url(make, model)
+    row['search_url'] = _build_autotrader_search_url(
+        make,
+        model,
+        postcode=row.get('postcode'),
+        price_from=row.get('target_price_min'),
+        price_to=row.get('target_price_max'),
+        year_from=row.get('year_from'),
+        year_to=row.get('year_to'),
+        max_mileage=row.get('max_mileage'),
+        fuel_type=row.get('fuel_type'),
+        body_type=row.get('body_type'),
+    )
+    return row
+
+
+def _parkers_make_model_from_path(url):
+    path = (urlparse(url).path or '').strip('/')
+    parts = [p for p in path.split('/') if p and p.lower() != 'specs']
+    if not parts:
+        return None, None
+    make_raw = parts[0].replace('-', ' ')
+    make = ' '.join(w.title() for w in make_raw.split())
+    if make.lower().replace(' ', '') in ('mercedesbenz',):
+        make = 'Mercedes-Benz'
+    model = None
+    if len(parts) > 1:
+        model = _normalize_catalog_model_token(parts[1].replace('-', ' '))
+    return make or None, model or None
+
+
+def _listing_hosts():
+    return ('autotrader.co.uk', 'carwow.co.uk', 'cazoo.co.uk')
+
+
+def _is_car_listing_url(url):
+    lower = (url or '').lower()
+    return any(host in lower for host in _listing_hosts())
+
+
+@app.route('/api/cars/from-link', methods=['GET'])
+def car_from_link():
+    """Classify a pasted URL — Parkers specs (research model) or used listing."""
+    url = (request.args.get('url') or '').strip()
+    if not url:
+        return jsonify({'error': 'url is required'}), 400
+    if not url.startswith(('http://', 'https://')):
+        url = 'https://' + url.lstrip('/')
+
+    if _is_parkers_url(url):
+        parkers = _fetch_parkers_specs(url)
+        if not parkers:
+            return jsonify({'error': 'Could not read that Parkers page'}), 400
+        make = parkers.get('make')
+        model = parkers.get('model')
+        if not make or not model:
+            path_make, path_model = _parkers_make_model_from_path(url)
+            make = make or path_make
+            model = model or path_model
+        body_type = None
+        bstyle = (parkers.get('body_style') or '').lower()
+        if bstyle in ('4x4', 'suv'):
+            body_type = 'SUV'
+        fuel = parkers.get('fuel_type')
+        return jsonify({
+            'kind': 'parkers_model',
+            'make': make,
+            'model': model,
+            'fuel_type': fuel,
+            'body_type': body_type,
+            'review_link': parkers.get('link') or _normalize_parkers_specs_url(url),
+            'engine_summary': parkers.get('engine_summary'),
+            'range_summary': parkers.get('range_summary'),
+            'specs_highlights': parkers.get('specs_highlights'),
+            'vehicle_name': parkers.get('vehicle_name'),
+        }), 200
+
+    if _is_car_listing_url(url):
+        listing = _fetch_car_preview(url)
+        if not listing or not _car_preview_is_usable(listing):
+            return jsonify({'error': 'Could not read that listing — try Autotrader car-details URL'}), 400
+        listing['kind'] = 'listing'
+        return jsonify(listing), 200
+
+    return jsonify({
+        'error': 'Paste a Parkers specs link (parkers.co.uk/…/specs/) or an Autotrader/Carwow listing',
+    }), 400
+
+
+@app.route('/api/car-models/parkers-preview', methods=['GET'])
+def car_models_parkers_preview():
+    """Fetch engine / range highlights from a Parkers specs URL."""
+    url = (request.args.get('url') or '').strip()
+    if not url:
+        return jsonify({'error': 'url is required'}), 400
+    if not _is_parkers_url(url):
+        return jsonify({'error': 'Use a parkers.co.uk specs link (e.g. …/kia/ev2/suv-2026/specs/)'}), 400
+    data = _fetch_parkers_specs(url)
+    if not data:
+        return jsonify({'error': 'Could not read that Parkers page'}), 400
+    return jsonify(data), 200
+
+
+@app.route('/api/car-models/<int:model_id>/fetch-parkers', methods=['POST'])
+def car_model_fetch_parkers(model_id):
+    """Re-fetch Parkers highlights for a saved model (uses review_link or default URL)."""
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    try:
+        r = supabase.table('ha_car_models').select('*').eq('id', model_id).limit(1).execute()
+        rows = r.data or []
+        if not rows:
+            return jsonify({'error': 'Model not found'}), 404
+        row = rows[0]
+        url = (row.get('review_link') or '').strip() or _parkers_specs_url(row.get('make'), row.get('model'))
+        if not url:
+            return jsonify({'error': 'No Parkers link — set review_link or make/model'}), 400
+        parkers = _fetch_parkers_specs(url)
+        if not parkers:
+            return jsonify({'error': 'Could not fetch Parkers specs'}), 400
+        update = _apply_parkers_fields_to_model_payload({}, parkers)
+        supabase.table('ha_car_models').update(update).eq('id', model_id).execute()
+        merged = {**row, **update}
+        return jsonify(_car_model_row_to_json(merged)), 200
+    except Exception as e:
+        app.logger.error(f'Parkers fetch for model {model_id}: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/car-models/catalog', methods=['GET'])
+def car_models_catalog():
+    """Search make / model / body type to add a car to research."""
+    q = (request.args.get('q') or request.args.get('query') or '').strip()
+    body_type = (request.args.get('body_type') or '').strip()
+    try:
+        limit = int(request.args.get('limit', 25))
+    except ValueError:
+        limit = 25
+    if not q and not body_type:
+        return jsonify({'items': [], 'hint': 'Type a make or model, or pick a body type filter.'})
+    items = _search_car_catalog(q, body_type=body_type or None, limit=limit)
+    if not items and q:
+        guess = _catalog_guess_from_query(q)
+        if guess and (not body_type or guess.get('body_type') == body_type):
+            items = [guess]
+    return jsonify({'items': items, 'count': len(items)})
+
+
+@app.route('/api/car-models/meta', methods=['GET'])
+def car_models_meta():
+    return jsonify({
+        'body_types': list(CAR_BODY_TYPES),
+        'statuses': list(CAR_MODEL_STATUSES),
+        'catalog_size': len(CAR_MAKE_MODEL_CATALOG),
+        'specs_source': {
+            'name': 'Parkers',
+            'url': 'https://www.parkers.co.uk/car-specs/',
+            'why': 'UK specs hub — engine type, electric range or MPG, dimensions. Paste a Parkers specs URL or use Fetch.',
+        },
+        'listing_source': {
+            'name': 'Autotrader',
+            'url': 'https://www.autotrader.co.uk/',
+            'why': 'Used stock, prices, and adverts to save. Paste listing links to auto-fill.',
+        },
+    })
+
+
+@app.route('/api/car-models', methods=['GET'], strict_slashes=False)
+def get_car_models():
+    if not supabase:
+        return jsonify([]), 200
+    try:
+        r = supabase.table('ha_car_models').select('*').order('sort_order').order('make').order('model').execute()
+        rows = [_car_model_row_to_json(x) for x in (r.data or [])]
+        return jsonify(rows), 200
+    except Exception as e:
+        app.logger.error(f'Error fetching car models: {e}')
+        err = str(e)
+        if 'Could not find the table' in err and 'ha_car_models' in err:
+            return jsonify({'error': 'Run tables/ha_car_models.sql in Supabase', 'code': 'car_models_table_missing'}), 503
+        return jsonify([]), 200
+
+
+@app.route('/api/car-models/starter', methods=['POST'])
+def seed_car_model_starter():
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    try:
+        existing = supabase.table('ha_car_models').select('id').limit(1).execute()
+        if existing.data:
+            return jsonify({'message': 'Models already exist', 'added': 0}), 200
+        payload = []
+        for i, item in enumerate(_CAR_MODEL_STARTER):
+            payload.append({**item, 'sort_order': i, 'status': 'researching'})
+        r = supabase.table('ha_car_models').insert(payload).execute()
+        rows = [_car_model_row_to_json(x) for x in (r.data or [])]
+        return jsonify({'added': len(rows), 'items': rows}), 201
+    except Exception as e:
+        app.logger.error(f'Error seeding car models: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/car-models', methods=['POST'], strict_slashes=False)
+def create_car_model():
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    data = request.get_json() or {}
+    make = (data.get('make') or '').strip()
+    model = (data.get('model') or '').strip()
+    if not make or not model:
+        return jsonify({'error': 'Make and model are required'}), 400
+    status = (data.get('status') or 'researching').strip().lower()
+    if status not in CAR_MODEL_STATUSES:
+        status = 'researching'
+    payload = {
+        'make': make,
+        'model': model,
+        'body_type': (data.get('body_type') or '').strip() or None,
+        'fuel_type': (data.get('fuel_type') or '').strip() or None,
+        'advantages': (data.get('advantages') or '').strip() or None,
+        'concerns': (data.get('concerns') or '').strip() or None,
+        'target_price_min': data.get('target_price_min') or None,
+        'target_price_max': data.get('target_price_max') or None,
+        'year_from': data.get('year_from') or None,
+        'year_to': data.get('year_to') or None,
+        'max_mileage': data.get('max_mileage') or None,
+        'postcode': (data.get('postcode') or '').strip() or None,
+        'review_link': (data.get('review_link') or '').strip() or _parkers_specs_url(make, model),
+        'status': status,
+        'sort_order': data.get('sort_order') if data.get('sort_order') is not None else 0,
+        'notes': (data.get('notes') or '').strip() or None,
+        'engine_summary': (data.get('engine_summary') or '').strip() or None,
+        'range_summary': (data.get('range_summary') or '').strip() or None,
+        'specs_highlights': (data.get('specs_highlights') or '').strip() or None,
+    }
+    if data.get('fetch_parkers'):
+        parkers = _fetch_parkers_specs(payload['review_link'])
+        if parkers:
+            _apply_parkers_fields_to_model_payload(payload, parkers)
+    try:
+        r = supabase.table('ha_car_models').insert(payload).execute()
+        rows = r.data or []
+        return jsonify(_car_model_row_to_json(rows[0] if rows else payload)), 201
+    except Exception as e:
+        app.logger.error(f'Error creating car model: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/car-models/<int:model_id>', methods=['PATCH'])
+def update_car_model(model_id):
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    data = request.get_json() or {}
+    update_data = {}
+    for field in (
+        'make', 'model', 'body_type', 'fuel_type', 'advantages', 'concerns',
+        'target_price_min', 'target_price_max', 'year_from', 'year_to', 'max_mileage',
+        'postcode', 'review_link', 'status', 'sort_order', 'notes',
+        'engine_summary', 'range_summary', 'specs_highlights', 'specs_fetched_at',
+    ):
+        if field not in data:
+            continue
+        val = data[field]
+        if field in ('target_price_min', 'target_price_max', 'year_from', 'year_to', 'max_mileage', 'sort_order'):
+            update_data[field] = val if val not in (None, '') else None
+        elif field == 'status':
+            st = (val or 'researching').strip().lower()
+            update_data[field] = st if st in CAR_MODEL_STATUSES else 'researching'
+        elif isinstance(val, str):
+            update_data[field] = val.strip() or None
+        else:
+            update_data[field] = val
+    if data.get('fetch_parkers'):
+        tr = supabase.table('ha_car_models').select('*').eq('id', model_id).limit(1).execute()
+        base = (tr.data or [{}])[0]
+        url = (update_data.get('review_link') or base.get('review_link') or '').strip()
+        if not url:
+            url = _parkers_specs_url(base.get('make'), base.get('model'))
+        parkers = _fetch_parkers_specs(url) if url else None
+        if parkers:
+            _apply_parkers_fields_to_model_payload(update_data, parkers)
+    if not update_data:
+        return jsonify({'error': 'No fields to update'}), 400
+    try:
+        r = supabase.table('ha_car_models').update(update_data).eq('id', model_id).execute()
+        rows = r.data or []
+        return jsonify(_car_model_row_to_json(rows[0] if rows else update_data)), 200
+    except Exception as e:
+        app.logger.error(f'Error updating car model {model_id}: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/car-models/<int:model_id>', methods=['DELETE'])
+def delete_car_model(model_id):
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    try:
+        supabase.table('ha_car_models').delete().eq('id', model_id).execute()
+        return '', 204
+    except Exception as e:
+        app.logger.error(f'Error deleting car model {model_id}: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/car-models/<int:model_id>/search', methods=['GET'])
+def car_model_live_search(model_id):
+    """Live used stock for a researched model (Autotrader). Falls back to search_url if blocked."""
+    if not supabase:
+        return jsonify({'error': 'Database not available'}), 503
+    try:
+        r = supabase.table('ha_car_models').select('*').eq('id', model_id).limit(1).execute()
+        rows = r.data or []
+        if not rows:
+            return jsonify({'error': 'Model not found'}), 404
+        row = _car_model_row_to_json(rows[0])
+        result = _fetch_autotrader_search_listings(
+            row['make'],
+            row['model'],
+            postcode=row.get('postcode'),
+            price_from=row.get('target_price_min'),
+            price_to=row.get('target_price_max'),
+            year_from=row.get('year_from'),
+            year_to=row.get('year_to'),
+            max_mileage=row.get('max_mileage'),
+            fuel_type=row.get('fuel_type'),
+            body_type=row.get('body_type'),
+        )
+        enriched = []
+        for listing in result.get('listings') or []:
+            if listing.get('title') and listing.get('price'):
+                enriched.append(listing)
+                continue
+            preview = _fetch_car_preview(listing.get('link') or '')
+            if preview:
+                enriched.append({**listing, **{k: preview.get(k) for k in (
+                    'title', 'price', 'mileage', 'year', 'image_url', 'fuel_type', 'body_type',
+                ) if preview.get(k)}})
+            else:
+                enriched.append(listing)
+        result['listings'] = enriched
+        result['model'] = row
+        if result.get('blocked') and not enriched:
+            result['hint'] = (
+                'Autotrader blocked automated search from this server. '
+                'Open search_url in your browser, or run locally with make start and try Refresh.'
+            )
+        return jsonify(result), 200
+    except Exception as e:
+        app.logger.error(f'Error searching listings for model {model_id}: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/cars/autotrader-search-url', methods=['GET'])
+def cars_autotrader_search_url():
+    """Build an Autotrader used search URL from query params."""
+    make = (request.args.get('make') or '').strip()
+    model = (request.args.get('model') or '').strip()
+    if not make:
+        return jsonify({'error': 'make is required'}), 400
+    def _int_arg(name):
+        raw = request.args.get(name)
+        if raw in (None, ''):
+            return None
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+    url = _build_autotrader_search_url(
+        make,
+        model,
+        postcode=request.args.get('postcode'),
+        price_from=_int_arg('price_from'),
+        price_to=_int_arg('price_to'),
+        year_from=_int_arg('year_from'),
+        year_to=_int_arg('year_to'),
+        max_mileage=_int_arg('max_mileage'),
+        fuel_type=request.args.get('fuel_type'),
+        body_type=request.args.get('body_type'),
+    )
+    return jsonify({'search_url': url})
 
 
 # --------- Jobs I've seen (Work page: ha_jobs_seen) ---------
